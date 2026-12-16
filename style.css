@@ -445,3 +445,9 @@ strong.evil { color: var(--evil); }
 .quest.current.switched { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px #ffd60a, 0 0 12px 4px rgba(255, 214, 10, 0.35); }
 .switch-legend { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); }
 .switch-legend .ring { width: 12px; height: 12px; border-radius: 50%; border: 3px solid #ffd60a; }
+
+/* Coming back on another device */
+.seat-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.seat-pick { justify-content: space-between; display: flex; align-items: center; gap: 8px; }
+.claim { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+.claim p { margin: 0 0 10px; }

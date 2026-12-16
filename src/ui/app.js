@@ -2,14 +2,17 @@
 //
 // URL parameters:
 //   ?join=ABCD           prefill the room code (the link behind the lobby's QR code)
-//   ?net=local           connect tabs with BroadcastChannel instead of WebRTC (dev table)
-//   ?signal=host:port    use a self-run PeerJS server instead of the public one
+//   ?net=local           connect tabs with BroadcastChannel (dev table)
+//   ?net=peer            direct WebRTC through PeerJS instead of the relay brokers
+//   ?broker=url[,url]    MQTT brokers for the relay (tests run their own)
+//   ?signal=host:port    with net=peer: a self-run PeerJS server instead of the public one
 //   ?room=ABCD[&host=1]&pid=…&name=…   join or host straight away (dev table, tests)
 
 import { HostSession, C2H, H2C, PROTOCOL } from '../host.js';
 import { ACTIONS } from '../game.js';
 import { localHostTransport, localClientTransport } from '../net/local.js';
 import { peerHostTransport, peerClientTransport } from '../net/peer.js';
+import { relayHostTransport, relayClientTransport } from '../net/relay.js';
 import { CHARACTER_OPTIONS } from './text.js';
 import { render, pickMode } from './render.js';
 import { changes } from './events.js';
@@ -17,14 +20,46 @@ import { play, unlockAudio, setMuted } from './sound.js';
 
 const root = document.getElementById('app');
 const params = new URLSearchParams(location.search);
-const LOCAL = params.get('net') === 'local';
+const NET = ['local', 'peer'].includes(params.get('net')) ? params.get('net') : 'relay';
+const LOCAL = NET === 'local';
 const SIGNAL = params.get('signal') ?? '';
+const BROKERS = params.get('broker')?.split(',').filter(Boolean);
+// Test brokers (aedes) speak MQTT 3.1.1; the public ones get MQTT 5, for message expiry.
+const MQTT_VERSION = BROKERS ? 4 : 5;
+
+// PeerJS is only needed for net=peer.
+if (NET === 'peer' && !globalThis.Peer) {
+  await new Promise((resolve) => {
+    const tag = document.createElement('script');
+    tag.src = 'vendor/peerjs.min.js';
+    tag.onload = tag.onerror = resolve;
+    document.head.append(tag);
+  });
+}
 
 // ---------- storage (never throws) ----------
 
-// Local mode keeps identity per tab, so each tab is its own player. On a phone the
-// identity must survive closing the browser, so the game can be rejoined.
-const backing = () => (LOCAL ? sessionStorage : localStorage);
+// Two copies of the app on one device (on Android the installed app and a browser tab
+// share storage) would share one identity and take turns kicking each other out of
+// the same seat. The first copy holds a lock; a copy opened while it runs is a separate
+// player for as long as its tab lives. A Web Lock is held even while a copy is frozen
+// in the background, which a message to the other copies would not detect.
+async function firstCopy() {
+  if (LOCAL || !navigator.locks) return true;
+  return new Promise((resolve) => {
+    navigator.locks.request('avalon-identity', { ifAvailable: true }, (lock) => {
+      resolve(Boolean(lock));
+      return lock ? new Promise(() => {}) : undefined; // keep it while this page lives
+    }).catch(() => resolve(true));
+  });
+}
+const tabHasOwn = (() => { try { return sessionStorage.getItem('avalon.tab') === '1'; } catch { return false; } })();
+const TAB_ONLY = LOCAL || tabHasOwn || !(await firstCopy());
+if (TAB_ONLY && !LOCAL) { try { sessionStorage.setItem('avalon.tab', '1'); } catch { /* private mode */ } }
+
+// Local mode (and a second copy) keeps identity per tab, so each tab is its own player.
+// On a phone the identity must survive closing the browser, so the game can be rejoined.
+const backing = () => (TAB_ONLY ? sessionStorage : localStorage);
 const store = {
   get(key) {
     try { return JSON.parse(backing().getItem(key)); } catch { return null; }
@@ -59,15 +94,16 @@ const newRoomCode = () => Array.from({ length: 4 },
 function joinLink(room) {
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('join', room);
-  if (LOCAL) url.searchParams.set('net', 'local');
+  if (NET !== 'relay') url.searchParams.set('net', NET);
   if (SIGNAL) url.searchParams.set('signal', SIGNAL);
+  if (params.get('broker')) url.searchParams.set('broker', params.get('broker'));
   return url.href;
 }
 
 // ---------- app state ----------
 
 const app = {
-  pid,
+  pid, // the seat this device plays in the current room (another device's, once moved here)
   name: params.get('name') ?? store.get('avalon.name') ?? '',
   joinCode: (params.get('join') ?? '').toUpperCase().slice(0, 4),
   room: null,
@@ -82,6 +118,9 @@ const app = {
   rejected: null,
   formError: null,
   sheet: null, // 'history' | 'rules'
+  who: null, // mid-game on an unknown device: the seats to pick from
+  claiming: null, // the seat this device asked the host for
+  moved: false, // this device's seat is now played on another device
   muted: false,
   roleSeen: false,
   fresh: {}, // what was just revealed, for animations
@@ -96,6 +135,11 @@ const sessionKey = `avalon.session.${pid}`;
 // A saved room is rejoined automatically on the next visit, but not days later.
 const SESSION_MAX_AGE = 12 * 60 * 60 * 1000;
 const saveSession = (room, host) => store.set(sessionKey, { room, host, at: Date.now() });
+// The seat this device took over from another device, per room.
+const seatKey = (room) => `avalon.seat.${room}`;
+// The last screen seen in a room, shown at once after a reload while reconnecting.
+const lastKey = (room) => `avalon.last.${room}`;
+const forgetRoom = (room) => { store.remove(sessionKey); store.remove(lastKey(room)); };
 
 function update(patch = {}) {
   Object.assign(app, patch);
@@ -123,18 +167,23 @@ function showToast(text) {
 // ---------- connecting ----------
 
 function onHostMessage(msg) {
+  if ((msg?.type === H2C.LOBBY || msg?.type === H2C.VIEW) && !app.isHost) {
+    store.set(lastKey(app.room), { lobby: msg.lobby, view: msg.view ?? null, pid: app.pid, at: Date.now() });
+  }
+  if (app.isHost && (msg?.lobby?.claims?.length ?? 0) > (app.lobby?.claims?.length ?? 0)) play('turn');
   switch (msg?.type) {
     case H2C.LOBBY:
-      update({ lobby: msg.lobby, view: null, picked: new Set(), sheet: app.sheet === 'history' ? null : app.sheet });
+      update({ lobby: msg.lobby, view: null, who: null, picked: new Set(), sheet: app.sheet === 'history' ? null : app.sheet });
       break;
     case H2C.VIEW: {
       const before = app.view;
       const turnChanged = !before || before.phase !== msg.view.phase
         || before.quest !== msg.view.quest || before.leader !== msg.view.leader;
-      const happened = changes(before, msg.view, pid);
+      const happened = changes(before, msg.view, app.pid);
       for (const { name, delay } of happened.sounds) play(name, delay);
       markFresh(happened.fresh);
       update({
+        who: null,
         lobby: msg.lobby,
         view: msg.view,
         picked: turnChanged ? new Set() : app.picked,
@@ -147,17 +196,32 @@ function onHostMessage(msg) {
       break;
     case H2C.REJECTED:
       disconnect();
-      store.remove(sessionKey);
-      update({ rejected: msg.message, room: null, lobby: null, view: null });
+      forgetRoom(app.room);
+      update({ rejected: msg.message, room: null, lobby: null, view: null, who: null, claiming: null });
+      break;
+    case H2C.WHO:
+      update({ who: msg.players, claiming: null, lobby: null, view: null });
+      break;
+    case H2C.SEAT:
+      // The host moved a seat to this device: play as that player from now on.
+      store.set(seatKey(app.room), msg.pid);
+      store.remove(lastKey(app.room));
+      update({ pid: msg.pid, who: null, claiming: null, view: null, roleSeen: false });
+      break;
+    case H2C.MOVED:
+      disconnect();
+      store.remove(sessionKey); // don't take the seat back by reloading
+      update({ moved: true, sheet: null, revealing: false });
       break;
   }
 }
 
-const hello = () => ({ type: C2H.HELLO, v: PROTOCOL, pid, secret, name: app.name });
+const hello = () => ({ type: C2H.HELLO, v: PROTOCOL, pid: app.pid, secret, name: app.name });
 
 /** Host a room. `resumed` means this device hosted it before (e.g. a reload). */
 function hostRoom(room, resumed = false) {
   const snapKey = `avalon.host.${room}`;
+  const keyKey = `avalon.hostkey.${room}`;
   const SELF = '@self';
   let transport = null;
   const session = new HostSession({
@@ -173,6 +237,7 @@ function hostRoom(room, resumed = false) {
       // Another host already uses this code: pick a fresh one.
       transport.close();
       store.remove(snapKey);
+      store.remove(keyKey);
       disconnect();
       return hostRoom(newRoomCode());
     }
@@ -180,22 +245,27 @@ function hostRoom(room, resumed = false) {
   };
   const opts = {
     room,
+    v: PROTOCOL,
     signal: SIGNAL,
+    brokers: BROKERS,
+    mqttVersion: MQTT_VERSION,
+    keys: (resumed && store.get(keyKey)) || undefined, // the room's key, kept across reloads
+    onKeys: (k) => store.set(keyKey, k),
     retryTaken: resumed,
     onMessage: (from, msg) => session.receive(from, msg),
     onClose: (from) => session.disconnected(from),
     onStatus,
   };
-  transport = LOCAL ? localHostTransport(opts) : peerHostTransport(opts);
+  transport = LOCAL ? localHostTransport(opts) : NET === 'peer' ? peerHostTransport(opts) : relayHostTransport(opts);
 
   conn = {
     send: (msg) => session.receive(SELF, msg),
     close: () => transport.close(),
-    forget: () => { session.end(); store.remove(snapKey); },
+    forget: () => { session.end(); transport.forget?.(); store.remove(snapKey); store.remove(keyKey); },
     reconnectNow: () => {},
   };
   saveSession(room, true);
-  update({ room, isHost: true, joinLink: joinLink(room), rejected: null, netStatus: 'connecting' });
+  update({ room, pid, isHost: true, joinLink: joinLink(room), rejected: null, moved: false, who: null, netStatus: 'connecting' });
   keepAwake();
   conn.send(hello());
 }
@@ -203,9 +273,16 @@ function hostRoom(room, resumed = false) {
 function joinRoom(room) {
   let heard = false;
   let retry = null;
+  // Show the last screen of this room straight away; it updates once the host answers.
+  const seatPid = store.get(seatKey(room)) ?? pid;
+  const last = store.get(lastKey(room));
+  const cached = last && last.pid === seatPid && Date.now() - last.at < SESSION_MAX_AGE ? last : null;
   const opts = {
     room,
+    v: PROTOCOL,
     signal: SIGNAL,
+    brokers: BROKERS,
+    mqttVersion: MQTT_VERSION,
     onMessage: (msg) => {
       heard = true;
       clearInterval(retry);
@@ -219,7 +296,7 @@ function joinRoom(room) {
     },
     onStatus: (status) => update({ netStatus: status }),
   };
-  const transport = LOCAL ? localClientTransport(opts) : peerClientTransport(opts);
+  const transport = LOCAL ? localClientTransport(opts) : NET === 'peer' ? peerClientTransport(opts) : relayClientTransport(opts);
   conn = {
     send: transport.send,
     close: () => { clearInterval(retry); transport.close(); },
@@ -227,7 +304,10 @@ function joinRoom(room) {
     reconnectNow: transport.reconnectNow,
   };
   saveSession(room, false);
-  update({ room, isHost: false, joinLink: joinLink(room), rejected: null, netStatus: 'connecting' });
+  update({
+    room, pid: seatPid, isHost: false, joinLink: joinLink(room), rejected: null, moved: false,
+    who: null, claiming: null, lobby: cached?.lobby ?? null, view: cached?.view ?? null, netStatus: 'connecting',
+  });
   keepAwake();
 }
 
@@ -270,8 +350,11 @@ function leave() {
   conn = null;
   setTimeout(() => closing?.close(), 300);
   letSleep();
-  store.remove(sessionKey);
-  update({ room: null, lobby: null, view: null, rejected: null, netStatus: null, picked: new Set() });
+  if (app.room) forgetRoom(app.room);
+  update({
+    room: null, lobby: null, view: null, rejected: null, netStatus: null, picked: new Set(),
+    who: null, claiming: null, moved: false,
+  });
 }
 
 const act = (action) => conn?.send({ type: C2H.ACTION, action });
@@ -319,6 +402,16 @@ function onAction(el) {
       return joinRoom(code);
     }
     case 'leave': return leave();
+    case 'claim':
+      conn?.send({ type: C2H.CLAIM, pid: id });
+      return update({ claiming: id });
+    case 'who-back':
+      // Ask again: saying hello brings back the list of seats.
+      conn?.send(hello());
+      return update({ claiming: null });
+    case 'reclaim': return joinRoom(app.room);
+    case 'claim-yes': return conn.send({ type: C2H.ANSWER_CLAIM, id, allow: true });
+    case 'claim-no': return conn.send({ type: C2H.ANSWER_CLAIM, id, allow: false });
     case 'sheet': return update({ sheet: id });
     case 'close-sheet': return update({ sheet: null });
     case 'mute': {
@@ -335,7 +428,7 @@ function onAction(el) {
     case 'start': return conn.send({ type: C2H.START });
     case 'new-game': return conn.send({ type: C2H.NEW_GAME });
     case 'pick': {
-      const mode = pickMode(app.view, pid);
+      const mode = pickMode(app.view, app.pid);
       if (!mode) return undefined;
       const picked = new Set(app.picked);
       if (picked.has(id)) picked.delete(id);

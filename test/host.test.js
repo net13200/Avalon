@@ -130,6 +130,7 @@ test('a player rejoining on a new connection replaces the old one', () => {
   from('h', { type: C2H.START });
   host.receive('new-conn', { type: C2H.HELLO, v: PROTOCOL, pid: 'c1', secret: 's-c1', name: 'renamed' });
   assert.deepEqual(dropped, ['conn-c1']);
+  assert.equal(inbox['conn-c1'].at(-1).type, H2C.MOVED);
   assert.equal(inbox['new-conn'].at(-1).type, H2C.VIEW);
   assert.equal(host.players.find((p) => p.id === 'c1').name, 'C1', 'no renaming mid-game');
   // A late close from the old connection does not mark the player offline.
@@ -137,13 +138,65 @@ test('a player rejoining on a new connection replaces the old one', () => {
   assert.equal(host.lobbyInfo().players.find((p) => p.id === 'c1').connected, true);
 });
 
-test('strangers cannot join a running game; disconnected players show offline', () => {
+test('a newcomer to a running game is asked who they are, and gets no seat by itself', () => {
   const { host, inbox, from } = setup(5);
   from('h', { type: C2H.START });
-  host.receive('x', { type: C2H.HELLO, v: PROTOCOL, pid: 'x', secret: 'x', name: 'X' });
-  assert.equal(inbox.x.at(-1).code, 'game-in-progress');
   host.disconnected('conn-c2');
   assert.equal(host.lobbyInfo().players.find((p) => p.id === 'c2').connected, false);
+  host.receive('x', { type: C2H.HELLO, v: PROTOCOL, pid: 'x', secret: 'x', name: 'X' });
+  const who = inbox.x.at(-1);
+  assert.equal(who.type, H2C.WHO);
+  assert.deepEqual(who.players.map((p) => p.id), ['c0', 'c1', 'c2', 'c3'], "everyone but the host's own seat");
+  assert.equal(who.players.find((p) => p.id === 'c2').connected, false);
+  assert.equal(host.players.length, 5);
+  host.receive('x', { type: C2H.ACTION, action: { type: ACTIONS.VOTE, approve: true } });
+  assert.equal(inbox.x.at(-1).code, 'not-joined');
+});
+
+test('a seat moves to a new device only when the host allows it', () => {
+  const { host, inbox, from, last, dropped } = setup(5);
+  from('h', { type: C2H.START });
+  // Wrong secret for a real seat: same question, not a takeover.
+  host.receive('new', { type: C2H.HELLO, v: PROTOCOL, pid: 'c1', secret: 'other-browser', name: 'Cee' });
+  assert.equal(inbox.new.at(-1).type, H2C.WHO);
+  host.receive('new', { type: C2H.CLAIM, pid: 'h' });
+  assert.equal(inbox.new.at(-1).code, 'bad-claim', "the host's seat cannot be claimed");
+  host.receive('new', { type: C2H.CLAIM, pid: 'c1' });
+  const claims = last('h').lobby.claims;
+  assert.deepEqual(claims.map(({ pid, name, by }) => ({ pid, name, by })), [{ pid: 'c1', name: 'C1', by: 'Cee' }]);
+  assert.equal(last('c0').lobby.claims, undefined, 'only the host sees requests');
+  assert.ok(!JSON.stringify(last('h')).includes('other-browser'), 'the new secret stays on the host');
+  from('c0', { type: C2H.ANSWER_CLAIM, id: claims[0].id, allow: true });
+  assert.equal(last('c0').code, 'not-host');
+
+  from('h', { type: C2H.ANSWER_CLAIM, id: claims[0].id, allow: true });
+  const got = inbox.new.slice(-2);
+  assert.deepEqual(got[0], { type: H2C.SEAT, pid: 'c1' });
+  assert.equal(got[1].view.me.role, host.state.roles.c1);
+  assert.equal(last('c1').type, H2C.MOVED, 'the old device is told');
+  assert.ok(dropped.includes('conn-c1'));
+  assert.deepEqual(last('h').lobby.claims, []);
+  // The new device's secret now owns the seat; the old one has to ask.
+  host.receive('back', { type: C2H.HELLO, v: PROTOCOL, pid: 'c1', secret: 's-c1', name: 'C1' });
+  assert.equal(inbox.back.at(-1).type, H2C.WHO);
+  host.receive('later', { type: C2H.HELLO, v: PROTOCOL, pid: 'c1', secret: 'other-browser', name: 'C1' });
+  assert.equal(inbox.later.at(-1).type, H2C.VIEW);
+});
+
+test('the host can refuse a request, and a request goes away with its device', () => {
+  const { host, inbox, from, last, dropped } = setup(5);
+  from('h', { type: C2H.START });
+  host.receive('a', { type: C2H.HELLO, v: PROTOCOL, pid: 'a', secret: 'a', name: 'A' });
+  host.receive('a', { type: C2H.CLAIM, pid: 'c2' });
+  host.receive('b', { type: C2H.HELLO, v: PROTOCOL, pid: 'b', secret: 'b', name: 'B' });
+  host.receive('b', { type: C2H.CLAIM, pid: 'c3' });
+  assert.equal(last('h').lobby.claims.length, 2);
+  from('h', { type: C2H.ANSWER_CLAIM, id: last('h').lobby.claims[0].id, allow: false });
+  assert.equal(inbox.a.at(-1).code, 'refused');
+  assert.ok(dropped.includes('a'));
+  assert.equal(host.connOf.get('c2'), 'conn-c2');
+  host.disconnected('b');
+  assert.deepEqual(last('h').lobby.claims, []);
 });
 
 test('the room is full at 10 players', () => {

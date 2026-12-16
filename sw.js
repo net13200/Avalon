@@ -3,7 +3,7 @@
 // else is served from cache and refreshed in the background, so an update reaches a
 // phone on its next load. Playing still needs the internet to find the other phones.
 
-const CACHE = 'avalon-v1';
+const CACHE = 'avalon-v2';
 const SHELL = [
   './',
   'index.html',
@@ -12,7 +12,7 @@ const SHELL = [
   'icon.svg',
   'icon-192.png',
   'icon-512.png',
-  'vendor/peerjs.min.js',
+  'vendor/mqtt.min.js',
   'vendor/qrcode.mjs',
   'src/rules.js',
   'src/game.js',
@@ -20,6 +20,8 @@ const SHELL = [
   'src/host.js',
   'src/net/local.js',
   'src/net/peer.js',
+  'src/net/relay.js',
+  'src/net/crypto.js',
   'src/ui/app.js',
   'src/ui/render.js',
   'src/ui/text.js',

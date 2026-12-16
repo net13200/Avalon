@@ -6,6 +6,11 @@
 // A connection becomes a player by saying hello with { pid, secret }. Player ids are
 // public (every view lists them); the secret is not, so a device can only take over
 // a seat by proving it holds that seat's secret, e.g. a phone rejoining after a reload.
+//
+// A player who comes back on another device (another browser, a borrowed phone) has no
+// secret. Mid-game they are asked which player they are, and the host approves the move:
+// roles are secret, so a seat cannot simply be taken. The device that had the seat is
+// told it moved, and can ask for it back the same way.
 
 import { createGame, reduce, validateSetup, RuleError } from './game.js';
 import { viewFor } from './view.js';
@@ -15,7 +20,7 @@ import { DEFAULT_OPTIONS, MAX_PLAYERS, MIN_PLAYERS } from './rules.js';
  * Bumped whenever messages change incompatibly. Phones can run different cached
  * versions of the app after an update, so a mismatch asks the player to reload.
  */
-export const PROTOCOL = 2;
+export const PROTOCOL = 3;
 
 /** Messages a client sends to the host. */
 export const C2H = Object.freeze({
@@ -29,6 +34,8 @@ export const C2H = Object.freeze({
   KICK: 'kick', // { playerId }
   START: 'start',
   NEW_GAME: 'new-game', // back to the lobby with the same players
+  CLAIM: 'claim', // { pid } - a new device asks for this seat (after WHO)
+  ANSWER_CLAIM: 'answer-claim', // { id, allow } - host only
 });
 
 /** Messages the host sends to a client. */
@@ -37,7 +44,13 @@ export const H2C = Object.freeze({
   VIEW: 'view', // { lobby, view } - this player's view of the running game
   ERROR: 'error', // { code, message }
   REJECTED: 'rejected', // { code, message } - could not join, or removed
+  WHO: 'who', // { players: [{ id, name, connected }] } - mid-game newcomer: which player are you?
+  SEAT: 'seat', // { pid } - the host let this device take that seat
+  MOVED: 'moved', // this seat is now played on another device
 });
+
+// A request to take a seat is forgotten after this long.
+const CLAIM_TTL = 5 * 60 * 1000;
 
 const ID_PATTERN = /^[\w-]{1,64}$/;
 
@@ -60,6 +73,9 @@ export class HostSession {
     this.state = saved?.state ?? null;
     this.pidOf = new Map(); // connId -> pid
     this.connOf = new Map(); // pid -> connId
+    this.guests = new Map(); // connId -> { secret, name } for devices asked WHO they are
+    this.claims = []; // [{ id, conn, pid, secret, by, at }]
+    this.claimNo = 0;
     this.onChange = () => {};
   }
 
@@ -114,9 +130,11 @@ export class HostSession {
     const pid = this.pidOf.get(connId);
     const player = pid && this.players.find((p) => p.id === pid);
     if (msg.type === C2H.BYE) {
+      const hadClaim = this.#forgetGuest(connId);
       if (pid) this.#unbind(connId);
-      return pid ? this.#broadcast() : undefined;
+      return pid || hadClaim ? this.#broadcast() : undefined;
     }
+    if (msg.type === C2H.CLAIM && !pid) return this.#claim(connId, msg);
     if (!player) throw new RuleError('not-joined', 'Join the game first.');
 
     if (msg.type === C2H.LEAVE) {
@@ -166,7 +184,10 @@ export class HostSession {
         break;
       case C2H.NEW_GAME:
         this.state = null;
+        for (const c of this.claims) this.#refuse(c.conn);
         break;
+      case C2H.ANSWER_CLAIM:
+        return this.#answer(msg);
       default:
         throw new RuleError('unknown-message', `Unknown message: ${msg.type}.`);
     }
@@ -187,25 +208,92 @@ export class HostSession {
     const player = this.players.find((p) => p.id === pid);
 
     if (player) {
-      if (player.secret !== secret) return reject('wrong-secret', 'That seat belongs to another device.');
+      if (player.secret !== secret) {
+        if (this.state) return this.#who(connId, secret, cleanName);
+        return reject('wrong-secret', 'That seat belongs to another device.');
+      }
       if (!this.state) player.name = cleanName; // no renaming mid-game
     } else {
-      if (this.state) return reject('game-in-progress', 'This game has already started.');
+      if (this.state) return this.#who(connId, secret, cleanName);
       if (this.players.length >= MAX_PLAYERS) return reject('room-full', `The game is full (${MAX_PLAYERS} players).`);
       this.players.push({ id: pid, name: cleanName, secret });
     }
 
-    // Bind this connection to the seat, replacing an older connection (e.g. before a reload).
+    this.#forgetGuest(connId);
+    this.#bind(connId, pid);
+    return this.#broadcast();
+  }
+
+  /** Bind a connection to a seat, replacing an older connection (e.g. before a reload). */
+  #bind(connId, pid) {
     const old = this.connOf.get(pid);
     if (old !== undefined && old !== connId) {
       this.pidOf.delete(old);
+      this.send(old, { type: H2C.MOVED });
       this.drop(old);
     }
     const prevPid = this.pidOf.get(connId);
     if (prevPid && prevPid !== pid) this.connOf.delete(prevPid);
     this.pidOf.set(connId, pid);
     this.connOf.set(pid, connId);
+  }
+
+  /** A device without a seat's secret joined mid-game: ask which player it is. */
+  #who(connId, secret, name) {
+    const old = this.pidOf.get(connId);
+    if (old) this.#unbind(connId);
+    const hadClaim = this.#forgetGuest(connId); // asking again withdraws an earlier request
+    this.guests.set(connId, { secret, name });
+    this.send(connId, {
+      type: H2C.WHO,
+      players: this.players
+        .filter((p) => p.id !== this.hostId) // the host's seat lives on the host's device
+        .map(({ id, name: n }) => ({ id, name: n, connected: this.connOf.has(id) })),
+    });
+    if (old || hadClaim) this.#broadcast();
+  }
+
+  #claim(connId, { pid }) {
+    const guest = this.guests.get(connId);
+    if (!guest || !this.state) throw new RuleError('not-joined', 'Join the game first.');
+    if (pid === this.hostId || !this.players.some((p) => p.id === pid)) {
+      throw new RuleError('bad-claim', 'Pick one of the players.');
+    }
+    const now = Date.now();
+    this.claims = this.claims.filter((c) => c.conn !== connId && now - c.at < CLAIM_TTL);
+    this.claims.push({ id: `k${++this.claimNo}`, conn: connId, pid, secret: guest.secret, by: guest.name, at: now });
+    this.#broadcast();
+  }
+
+  #answer({ id, allow }) {
+    const claim = this.claims.find((c) => c.id === id);
+    if (!claim) return this.#broadcast(); // already answered or withdrawn
+    if (!allow) {
+      this.#refuse(claim.conn);
+      return this.#broadcast();
+    }
+    this.#forgetGuest(claim.conn);
+    const player = this.players.find((p) => p.id === claim.pid);
+    player.secret = claim.secret;
+    // Anyone else asking for this seat would now need the new device's secret.
+    for (const c of this.claims.filter((x) => x.pid === claim.pid)) this.#refuse(c.conn);
+    this.send(claim.conn, { type: H2C.SEAT, pid: claim.pid });
+    this.#bind(claim.conn, claim.pid);
     return this.#broadcast();
+  }
+
+  #refuse(conn) {
+    this.#forgetGuest(conn);
+    this.send(conn, { type: H2C.REJECTED, code: 'refused', message: "The host didn't move that seat to this device." });
+    this.drop(conn);
+  }
+
+  /** Forget a seatless device and its requests; true if it had any. */
+  #forgetGuest(connId) {
+    this.guests.delete(connId);
+    const before = this.claims.length;
+    this.claims = this.claims.filter((c) => c.conn !== connId);
+    return this.claims.length !== before;
   }
 
   #unbind(connId) {
@@ -220,13 +308,18 @@ export class HostSession {
 
   #broadcast() {
     const lobby = this.lobbyInfo();
+    const claims = this.claims.map(({ id, pid, by }) => ({
+      id, pid, by, name: this.players.find((p) => p.id === pid)?.name ?? pid,
+    }));
     for (const p of this.players) {
       const conn = this.connOf.get(p.id);
       if (conn === undefined) continue;
+      // Only the host sees requests to move a seat.
+      const theirs = p.id === this.hostId ? { ...lobby, claims } : lobby;
       if (this.state?.roles[p.id]) {
-        this.send(conn, { type: H2C.VIEW, lobby, view: viewFor(this.state, p.id) });
+        this.send(conn, { type: H2C.VIEW, lobby: theirs, view: viewFor(this.state, p.id) });
       } else {
-        this.send(conn, { type: H2C.LOBBY, lobby });
+        this.send(conn, { type: H2C.LOBBY, lobby: theirs });
       }
     }
     this.onChange();

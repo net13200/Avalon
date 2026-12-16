@@ -28,15 +28,18 @@
 <main id="table"></main>
 <script>
   const NAMES = ['Ann', 'Ben', 'Cleo', 'Dan', 'Eve', 'Finn', 'Gil', 'Hana', 'Ido', 'Jo'];
-  // Seats talk over BroadcastChannel by default. ?net=peer uses real WebRTC; add
-  // &signal=localhost:9000 to use a local PeerJS server (npm run signal).
+  // Seats talk over BroadcastChannel by default. ?net=relay uses the public MQTT relays
+  // (&broker=ws://localhost:port for your own); ?net=peer uses real WebRTC, with
+  // &signal=localhost:9000 for a local PeerJS server (npm run signal).
   const page = new URLSearchParams(location.search);
-  const net = page.get('net') === 'peer'
-    ? (page.get('signal') ? { signal: page.get('signal') } : {})
+  const mode = page.get('net');
+  const net = mode === 'peer' ? { net: 'peer', ...(page.get('signal') ? { signal: page.get('signal') } : {}) }
+    : mode === 'relay' ? (page.get('broker') ? { broker: page.get('broker') } : {})
     : { net: 'local' };
-  document.getElementById('mode').textContent = net.net
-    ? 'Seats connect over BroadcastChannel. Seat 1 hosts.'
-    : `Seats connect over WebRTC via ${page.get('signal') || 'the public PeerJS server'}. Seat 1 hosts.`;
+  document.getElementById('mode').textContent = (net.net === 'local'
+    ? 'Seats connect over BroadcastChannel.'
+    : net.net === 'peer' ? `Seats connect over WebRTC via ${page.get('signal') || 'the public PeerJS server'}.`
+    : `Seats connect through ${page.get('broker') || 'the public MQTT relays'}.`) + ' Seat 1 hosts.';
   const count = document.getElementById('count');
   for (let n = 5; n <= 10; n++) count.add(new Option(n, n, n === 7, n === 7));
 

@@ -17,15 +17,17 @@ function qrSvg(text) {
 }
 
 const HOST_STATUS = {
-  connecting: 'Connecting to the matchmaking server…',
-  offline: "Can't reach the matchmaking server, so new players can't join right now. Connected players can keep playing.",
+  connecting: 'Connecting…',
+  offline: "No connection. Check your internet. The game is saved on this phone and goes on when you're back.",
   error: 'Connection problem. Try leaving and hosting again.',
 };
 const CLIENT_STATUS = {
   connecting: 'Connecting…',
-  'no-host': "Can't find this room yet. Check the code, and that the host's screen is on.",
+  'no-host': "Can't find this room. Check the code, and that the host has the game open.",
+  'host-away': "The host's phone is away. The game goes on when it's back; anything you do now is sent then.",
   reconnecting: 'Lost the host. Reconnecting…',
-  offline: 'No connection. Check your internet. Retrying…',
+  offline: "No connection. Check your internet. You'll be back in your seat when it returns.",
+  version: "The host's app is a different version. Reload this page; if that doesn't help, the host should reload.",
 };
 
 /** A connection warning, or nothing when all is well. */
@@ -42,6 +44,8 @@ export function render(app) {
 function screen(app) {
   if (app.rejected) return rejectedScreen(app);
   if (!app.room) return homeScreen(app);
+  if (app.moved) return movedScreen(app);
+  if (app.who) return whoScreen(app);
   if (app.view) return gameScreen(app);
   if (app.lobby) return lobbyScreen(app);
   return connectingScreen(app);
@@ -85,7 +89,8 @@ function homeScreen(app) {
     <button class="btn ghost small center-self" data-act="sheet" data-id="rules">How to play</button>
     ${app.joinCode ? '<p class="fineprint"><a href="?">Host a game instead</a></p>' : `
     <p class="fineprint">Everyone plays on their own phone. One player hosts and keeps the app open;
-      the others join with the room code or by scanning the host's QR code.</p>`}
+      the others join with the room code or by scanning the host's QR code. Dropped out?
+      Open the game again and you're back in your seat.</p>`}
   </main>`;
 }
 
@@ -106,6 +111,66 @@ function rejectedScreen(app) {
     <p>${esc(app.rejected)}</p>
     <button class="btn primary" data-act="leave">Back</button>
   </main>`;
+}
+
+/** A device the host doesn't know joined mid-game: which player is this? */
+function whoScreen(app) {
+  if (app.claiming) {
+    const name = app.who.find((p) => p.id === app.claiming)?.name ?? '';
+    return `
+  <main class="screen center">
+    <div class="spinner" aria-hidden="true"></div>
+    <h2>Asking the host</h2>
+    <p>The host's phone asks them to let this device play as <strong>${esc(name)}</strong>.</p>
+    ${statusLine(app, true)}
+    <button class="btn ghost" data-act="who-back">Pick someone else</button>
+  </main>`;
+  }
+  const seats = app.who.map((p) => `
+      <li><button class="btn wide seat-pick" data-act="claim" data-id="${esc(p.id)}">
+        ${esc(p.name)}${p.connected ? '' : ' <span class="chip offline">offline</span>'}
+      </button></li>`).join('');
+  return `
+  <main class="screen">
+    <header class="bar">
+      <button class="btn ghost small" data-act="leave">Leave</button>
+      <span>Room <strong class="code">${esc(app.room)}</strong></span>
+      ${tools(app)}
+    </header>
+    ${statusLine(app)}
+    <section class="card stack">
+      <h2>Which player are you?</h2>
+      <p class="muted small">This game already started. If you were playing on another phone or browser,
+        pick your name and the host will be asked to move your seat here.</p>
+      <ol class="seat-list">${seats}</ol>
+    </section>
+    ${toast(app)}
+  </main>`;
+}
+
+function movedScreen(app) {
+  return `
+  <main class="screen center">
+    <h2>Playing on another device</h2>
+    <p>Your seat in room <strong class="code">${esc(app.room)}</strong> is now played on another phone or browser.</p>
+    <button class="btn primary" data-act="reclaim">That's me, play here</button>
+    <button class="btn ghost" data-act="leave">Leave</button>
+  </main>`;
+}
+
+/** Host only: requests from new devices to take over a seat. */
+function claimsBanner(app) {
+  const claims = app.lobby?.claims ?? [];
+  return claims.map((c) => `
+    <section class="card claim" role="alert">
+      <p><strong>A new device wants to play as ${esc(c.name)}.</strong>
+        ${c.by && c.by !== c.name ? `It says it's ${esc(c.by)}.` : ''}
+        Allow it only if ${esc(c.name)} asked: it will see their role.</p>
+      <div class="row">
+        <button class="btn primary" data-act="claim-yes" data-id="${esc(c.id)}">Allow</button>
+        <button class="btn" data-act="claim-no" data-id="${esc(c.id)}">Refuse</button>
+      </div>
+    </section>`).join('');
 }
 
 // ---------- lobby ----------
@@ -148,6 +213,7 @@ function lobbyScreen(app) {
       ${tools(app)}
     </header>
     ${statusLine(app)}
+    ${claimsBanner(app)}
     <section class="card join-card">
       <p class="muted center-text">Players join with this code</p>
       <p class="big-code">${esc(app.room)}</p>
@@ -191,6 +257,7 @@ function gameScreen(app) {
       ${tools(app, { history: true })}
     </header>
     ${statusLine(app)}
+    ${claimsBanner(app)}
     ${questTrack(view, app.fresh)}
     ${view.phase === 'GAME_OVER' ? gameOver(app) : phaseCard(app)}
     ${playerList(app)}
