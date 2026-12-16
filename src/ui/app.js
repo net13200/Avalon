@@ -166,7 +166,28 @@ function showToast(text) {
 
 // ---------- connecting ----------
 
+// Tell everyone when a player drops out or comes back. Right after this device
+// (re)connects, players are still finding their way back, so stay quiet for a moment.
+const SETTLE = 15000;
+let quietUntil = 0;
+const settle = () => { quietUntil = Date.now() + SETTLE; };
+
+function connectionNews(before, after) {
+  if (!before || !after || Date.now() < quietUntil) return null;
+  const was = new Map(before.players.map((p) => [p.id, p.connected]));
+  const others = after.players.filter((p) => p.id !== app.pid);
+  const dropped = others.filter((p) => was.get(p.id) === true && !p.connected).map((p) => p.name);
+  const back = others.filter((p) => was.get(p.id) === false && p.connected).map((p) => p.name);
+  const list = (xs) => (xs.length < 2 ? xs[0] : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+  const parts = [];
+  if (dropped.length) parts.push(`${list(dropped)} disconnected.`);
+  if (back.length) parts.push(`${list(back)} ${back.length > 1 ? 'are' : 'is'} back.`);
+  return parts.join(' ') || null;
+}
+
 function onHostMessage(msg) {
+  const news = msg?.lobby ? connectionNews(app.lobby, msg.lobby) : null;
+  if (news) queueMicrotask(() => showToast(news));
   if ((msg?.type === H2C.LOBBY || msg?.type === H2C.VIEW) && !app.isHost) {
     store.set(lastKey(app.room), { lobby: msg.lobby, view: msg.view ?? null, pid: app.pid, at: Date.now() });
   }
@@ -241,6 +262,7 @@ function hostRoom(room, resumed = false) {
       disconnect();
       return hostRoom(newRoomCode());
     }
+    if (status === 'ready' && app.netStatus !== 'ready') settle();
     update({ netStatus: status });
   };
   const opts = {
@@ -294,7 +316,14 @@ function joinRoom(room) {
       clearInterval(retry);
       if (LOCAL) retry = setInterval(() => (heard ? clearInterval(retry) : transport.send(hello())), 1500);
     },
-    onStatus: (status) => update({ netStatus: status }),
+    onStatus: (status) => {
+      const away = (st) => st === 'host-away' || st === 'reconnecting';
+      const hostName = app.lobby?.players.find((p) => p.id === app.lobby.hostId)?.name;
+      if (hostName && app.netStatus === 'open' && away(status)) showToast(`${hostName} (the host) disconnected.`);
+      if (hostName && away(app.netStatus) && status === 'open') showToast(`${hostName} (the host) is back.`);
+      if (status === 'open' && app.netStatus !== 'open') settle();
+      update({ netStatus: status });
+    },
   };
   const transport = LOCAL ? localClientTransport(opts) : NET === 'peer' ? peerClientTransport(opts) : relayClientTransport(opts);
   conn = {

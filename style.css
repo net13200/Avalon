@@ -451,3 +451,15 @@ strong.evil { color: var(--evil); }
 .seat-pick { justify-content: space-between; display: flex; align-items: center; gap: 8px; }
 .claim { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
 .claim p { margin: 0 0 10px; }
+
+/* Disconnected players, shown to everyone */
+.offline-banner {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #3a1f2a;
+  border: 1px solid var(--evil);
+  font-size: 0.9rem;
+}
+.offline-banner .small { display: block; margin-top: 4px; }
+.chip.offline { border-color: var(--evil); color: var(--evil); }

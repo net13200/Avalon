@@ -29,7 +29,7 @@ The host's phone runs the game and holds the full state. The other phones reach 
 - The host's own seat lives on the host's phone and can't move. The host should play from one place: always the installed app, or always the browser.
 
 - **Screen stays on:** while you're in a room, the app asks the phone to keep the screen awake, because a sleeping phone drops out. The host's page also asks for confirmation before it's closed mid-game.
-- **Dropped connections:** phones exchange small keepalive messages every 3 seconds. A phone silent for 12 seconds is shown as offline, and players whose host goes silent see "The host's phone is away".
+- **Dropped connections:** phones exchange small keepalive messages every 3 seconds. A phone silent for 12 seconds counts as disconnected: every player sees a red banner naming them (and whether the game is waiting for them), a "disconnected" tag in the player list, and a short pop-up when they drop and when they return. When the host's phone goes silent, players see the host marked the same way and that the game is paused.
 - **Install:** "Add to Home Screen" installs Avalon as an app. It then opens without downloading anything. Playing still needs the internet, to reach the relays.
 - **Updates:** a new version reaches each phone the next time it loads the app. If a phone and the host run incompatible versions, the player is asked to reload instead of getting errors.
 

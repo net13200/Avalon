@@ -215,7 +215,7 @@ const setCut = (page, cut) => page.evaluate((c) => { window.__cut = c; }, cut);
 
 const offlineCount = (page) => page.$$eval('.player.offline, .chip.offline', (els) => els.length);
 
-async function droppedConnections(browser, base, netParams, hostGone) {
+async function droppedConnections(browser, base, netParams) {
   const { context, pages } = await openLobby(browser, base, netParams, 'z');
   const [host, , sleeper] = pages;
   await host.click('[data-act=start]');
@@ -226,6 +226,12 @@ async function droppedConnections(browser, base, netParams, hostGone) {
   await setCut(sleeper, true);
   await host.waitForFunction(() => document.querySelectorAll('.chip.offline').length === 1, null, { timeout: 25000 });
   const noticed = (Date.now() - t0) / 1000;
+  // Every other player sees it too.
+  for (const p of [pages[1], pages[3]]) {
+    await p.waitForSelector('.offline-banner:has-text("Cleo is disconnected")', { timeout: 10000 });
+    await p.waitForSelector('.player.offline:has-text("Cleo") .chip.offline');
+  }
+  if (process.env.SHOTS) await pages[1].screenshot({ path: path.join(process.env.SHOTS, 'offline-player.png') });
   await setCut(sleeper, false);
   await host.waitForFunction(() => document.querySelectorAll('.chip.offline').length === 0, null, { timeout: 40000 });
   await sleeper.waitForSelector('.quests:not(:has(+ .status))');
@@ -233,11 +239,13 @@ async function droppedConnections(browser, base, netParams, hostGone) {
 
   // The host's phone loses its network: players see that the host is gone, then everything resumes.
   await setCut(host, true);
-  await pages[1].waitForSelector(`text=${hostGone}`, { timeout: 25000 });
+  await pages[1].waitForSelector('.offline-banner:has-text("Ann (the host) is disconnected")', { timeout: 25000 });
+  await pages[1].waitForSelector('.player.offline:has-text("Ann") .chip.offline');
+  if (process.env.SHOTS) await pages[1].screenshot({ path: path.join(process.env.SHOTS, 'offline-host.png') });
   await setCut(host, false);
   for (const p of pages.slice(1)) await p.waitForSelector('.quests:not(:has(+ .status))', { timeout: 40000 });
   await host.waitForFunction(() => document.querySelectorAll('.chip.offline').length === 0, null, { timeout: 40000 });
-  console.log(`   the host lost its network: players saw "${hostGone}", then all reconnected`);
+  console.log('   the host lost its network: players saw that the host is disconnected, then all reconnected');
   assert.equal(await offlineCount(host), 0);
   await context.close();
 }
@@ -407,7 +415,7 @@ async function strangerCannotJoin(browser, base, netParams) {
       await seatMovesToNewDevice(browser, base, netParams);
       console.log(`ok ${net}: a seat moves to another browser only with the host's OK, keeps its role, and can move back`);
       const relay = net !== 'peer';
-      await droppedConnections(browser, base, netParams, relay ? "The host's phone is away" : 'Lost the host');
+      await droppedConnections(browser, base, netParams);
       console.log(`ok ${net}: dropped connections are detected and recover`);
       await versionMismatch(browser, base, netParams, relay ? 'different version' : 'Your app is out of date');
       console.log(`ok ${net}: an outdated app is asked to reload`);

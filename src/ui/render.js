@@ -30,8 +30,47 @@ const CLIENT_STATUS = {
   version: "The host's app is a different version. Reload this page; if that doesn't help, the host should reload.",
 };
 
+/** Players see the host as gone when it stops answering (their own network is fine). */
+const hostAway = (app) => !app.isHost && ['host-away', 'reconnecting'].includes(app.netStatus);
+
+/**
+ * Who is disconnected, as this device knows it. When the host's phone is away, its
+ * last word on the others is stale, so only the host is reported.
+ */
+export function offlineIds(app) {
+  if (!app.lobby) return [];
+  if (hostAway(app)) return [app.lobby.hostId];
+  return app.lobby.players.filter((p) => !p.connected && p.id !== app.pid).map((p) => p.id);
+}
+
+const andList = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+/** Everyone sees who dropped out, and whether the game is waiting for them. */
+function offlineBanner(app) {
+  const ids = offlineIds(app);
+  if (!ids.length) return '';
+  const nameOf = Object.fromEntries(app.lobby.players.map((p) => [p.id, p.name]));
+  const who = andList(ids.map((id) => `<strong>${esc(nameOf[id] ?? '?')}</strong>`));
+  const many = ids.length > 1;
+  let text;
+  if (hostAway(app)) {
+    text = `${who} (the host) is disconnected. The game runs on their phone, so it's paused until they're back.
+      Anything you do now is sent then.`;
+  } else {
+    const view = app.view;
+    // The assassin's turn is left out: who the game waits for there is not for this banner to say.
+    const blocking = view && view.phase !== 'ASSASSINATION' && view.awaiting.some((id) => ids.includes(id));
+    text = `${who} ${many ? 'are' : 'is'} disconnected. ${blocking
+      ? 'The game is waiting for them to come back.'
+      : `They'll be back in ${many ? 'their seats' : 'their seat'} when they reconnect.`}
+      ${app.view ? `<span class="muted small">Phone gone? Open the link on another phone and pick the same name; the host approves.</span>` : ''}`;
+  }
+  return `<p class="offline-banner" role="status">${text}</p>`;
+}
+
 /** A connection warning, or nothing when all is well. */
 function statusLine(app, always = false) {
+  if (hostAway(app) && app.lobby) return ''; // the offline banner says it
   const text = (app.isHost ? HOST_STATUS : CLIENT_STATUS)[app.netStatus];
   if (!text) return '';
   return `<p class="status ${always ? 'plain' : ''}" role="status">${esc(text)}</p>`;
@@ -181,10 +220,11 @@ function lobbyScreen(app) {
   const n = lobby.players.length;
   const roles = lobby.options.roles;
 
+  const away = new Set(offlineIds(app));
   const players = lobby.players.map((p, i) => `
-    <li class="player ${p.connected ? '' : 'offline'}">
+    <li class="player ${away.has(p.id) ? 'offline' : ''}">
       <span class="seat">${i + 1}</span>
-      <span class="name">${esc(p.name)}${p.id === app.pid ? ' <em>(you)</em>' : ''}${p.id === lobby.hostId ? ' <span class="chip">host</span>' : ''}</span>
+      <span class="name">${esc(p.name)}${p.id === app.pid ? ' <em>(you)</em>' : ''}${p.id === lobby.hostId ? ' <span class="chip">host</span>' : ''}${away.has(p.id) ? ' <span class="chip offline">disconnected</span>' : ''}</span>
       ${isHost ? `
         <span class="seat-tools">
           <button class="icon" data-act="seat-up" data-id="${p.id}" aria-label="Move ${esc(p.name)} up" ${i === 0 ? 'disabled' : ''}>▲</button>
@@ -213,6 +253,7 @@ function lobbyScreen(app) {
       ${tools(app)}
     </header>
     ${statusLine(app)}
+    ${offlineBanner(app)}
     ${claimsBanner(app)}
     <section class="card join-card">
       <p class="muted center-text">Players join with this code</p>
@@ -257,6 +298,7 @@ function gameScreen(app) {
       ${tools(app, { history: true })}
     </header>
     ${statusLine(app)}
+    ${offlineBanner(app)}
     ${claimsBanner(app)}
     ${questTrack(view, app.fresh)}
     ${view.phase === 'GAME_OVER' ? gameOver(app) : phaseCard(app)}
@@ -414,9 +456,9 @@ export function pickMode(view, pid) {
 }
 
 function playerList(app) {
-  const { view, pid, lobby } = app;
+  const { view, pid } = app;
   const mode = pickMode(view, pid);
-  const connected = Object.fromEntries((lobby?.players ?? []).map((p) => [p.id, p.connected]));
+  const away = new Set(offlineIds(app));
   const over = view.phase === 'GAME_OVER';
 
   const rows = view.players.map((p, i) => {
@@ -433,14 +475,14 @@ function playerList(app) {
       if (view.phase === 'QUEST' && view.played.includes(p.id)) chips.push('<span class="chip done">played</span>');
     }
     if (view.lady?.holder === p.id) chips.push('<span class="chip lady">lady</span>');
-    if (connected[p.id] === false) chips.push('<span class="chip offline">offline</span>');
+    if (away.has(p.id)) chips.push('<span class="chip offline">disconnected</span>');
 
     const selectable = mode?.allowed.includes(p.id);
     const selected = app.picked.has(p.id);
     const tag = selectable ? 'button' : 'div';
     return `
       <li>
-        <${tag} class="player ${selectable ? 'pickable' : ''} ${selected ? 'picked' : ''} ${p.id === pid ? 'self' : ''}"
+        <${tag} class="player ${away.has(p.id) ? 'offline' : ''} ${selectable ? 'pickable' : ''} ${selected ? 'picked' : ''} ${p.id === pid ? 'self' : ''}"
           ${selectable ? `data-act="pick" data-id="${p.id}" aria-pressed="${selected}"` : ''}>
           <span class="seat">${i + 1}</span>
           <span class="name">${esc(p.name)}${p.id === pid ? ' <em>(you)</em>' : ''}</span>
