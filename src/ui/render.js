@@ -208,14 +208,18 @@ const names = (view) => {
 const nameList = (view, ids) => ids.map((id) => `<strong>${esc(names(view)(id))}</strong>`).join(', ');
 
 function questTrack(view, fresh = {}) {
+  // Quests that began with a "switch" loyalty card get a yellow ring.
+  const switchedAt = new Set((view.lancelot?.revealed ?? []).filter((r) => r.card === 'switch').map((r) => r.quest));
   const tokens = view.questSizes.map((size, q) => {
     const result = view.questResults[q];
     const cls = result ? (result.success ? 'success' : 'fail') : q === view.quest ? 'current' : '';
-    const label = result
+    const switched = switchedAt.has(q);
+    const label = (result
       ? `Quest ${q + 1}: ${result.success ? 'succeeded' : 'failed'} with ${plural(result.fails, 'fail')}`
-      : `Quest ${q + 1}: team of ${size}${view.failsRequired[q] > 1 ? ', needs 2 fails to fail' : ''}`;
+      : `Quest ${q + 1}: team of ${size}${view.failsRequired[q] > 1 ? ', needs 2 fails to fail' : ''}`)
+      + (switched ? '. The Lancelots switched sides before this quest' : '');
     return `
-      <li class="quest ${cls} ${fresh.quest === q ? 'fresh' : ''}" title="${label}" aria-label="${label}">
+      <li class="quest ${cls} ${switched ? 'switched' : ''} ${fresh.quest === q || fresh.loyalty === q ? 'fresh' : ''}" title="${label}" aria-label="${label}">
         <span class="size">${result ? (result.success ? '✓' : '✗') : size}</span>
         ${view.failsRequired[q] > 1 ? '<span class="two">2 fails</span>' : ''}
       </li>`;
@@ -225,6 +229,7 @@ function questTrack(view, fresh = {}) {
   return `
     <section class="track">
       <ol class="quests">${tokens}</ol>
+      ${switchedAt.size ? '<p class="switch-legend small"><span class="ring" aria-hidden="true"></span>Lancelots switched sides</p>' : ''}
       <div class="rejects" aria-label="${view.rejections} of 5 teams rejected in a row">
         <span class="muted small">Rejected</span>${dots}
       </div>

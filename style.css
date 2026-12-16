@@ -439,3 +439,9 @@ strong.evil { color: var(--evil); }
 .loyalty-note { color: var(--muted); }
 .loyalty-note.switch { color: var(--gold); }
 .role-card .swapped { background: rgba(0, 0, 0, 0.25); border-radius: 10px; padding: 8px; }
+
+/* Quests where the Lancelots switched sides: a yellow ring around the token. */
+.quest.switched { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px #ffd60a; }
+.quest.current.switched { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px #ffd60a, 0 0 12px 4px rgba(255, 214, 10, 0.35); }
+.switch-legend { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); }
+.switch-legend .ring { width: 12px; height: 12px; border-radius: 50%; border: 3px solid #ffd60a; }
