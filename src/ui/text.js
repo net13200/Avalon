@@ -9,6 +9,8 @@ export const ROLE_TEXT = {
   mordred: 'Fail quests without getting caught. Merlin cannot see you.',
   oberon: 'You are evil but alone: the other evil players do not know you, and you do not know them. Merlin can see you.',
   minion: 'Fail quests without getting caught. Work with the other evil players.',
+  goodLancelot: 'You are loyal to Arthur, for now. From quest 3, a loyalty card is revealed each quest: on a "switch", you and evil Lancelot swap sides. Always play for the side you are on.',
+  evilLancelot: 'You serve Mordred, but alone: the other evil players do not know you, and Merlin cannot see you. From quest 3, a "switch" loyalty card makes you and good Lancelot swap sides. Always play for the side you are on.',
 };
 
 export const CHARACTER_OPTIONS = [
@@ -16,6 +18,7 @@ export const CHARACTER_OPTIONS = [
   { key: 'percival', roles: ['percival', 'morgana'], label: 'Percival & Morgana', hint: 'Percival sees Merlin and Morgana but not which is which.', needs: 'merlin' },
   { key: 'mordred', roles: ['mordred'], label: 'Mordred', hint: 'Evil, hidden from Merlin.' },
   { key: 'oberon', roles: ['oberon'], label: 'Oberon', hint: 'Evil, but unknown to the other evil players.' },
+  { key: 'lancelot', roles: ['goodLancelot', 'evilLancelot'], label: 'Lancelot', hint: 'One good, one evil. They may swap sides from quest 3. Evil Lancelot is hidden from Merlin and from evil.' },
 ];
 
 export const WIN_TEXT = {

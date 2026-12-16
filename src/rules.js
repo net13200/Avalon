@@ -26,15 +26,26 @@ export const ROLES = {
   merlin: { side: GOOD, name: 'Merlin' },
   percival: { side: GOOD, name: 'Percival' },
   servant: { side: GOOD, name: 'Loyal Servant of Arthur' },
+  goodLancelot: { side: GOOD, name: 'Good Lancelot' },
   assassin: { side: EVIL, name: 'Assassin' },
   morgana: { side: EVIL, name: 'Morgana' },
   mordred: { side: EVIL, name: 'Mordred' },
   oberon: { side: EVIL, name: 'Oberon' },
+  evilLancelot: { side: EVIL, name: 'Evil Lancelot' },
   minion: { side: EVIL, name: 'Minion of Mordred' },
 };
 
 /** Characters a host may switch on. Servants and minions fill the remaining seats. */
-export const SPECIAL_ROLES = ['merlin', 'assassin', 'percival', 'morgana', 'mordred', 'oberon'];
+export const SPECIAL_ROLES = ['merlin', 'assassin', 'percival', 'morgana', 'mordred', 'oberon', 'goodLancelot', 'evilLancelot'];
+
+/**
+ * Lancelot's loyalty deck: from the 3rd quest on, one card is revealed at the start
+ * of each quest. A "switch" card makes the two Lancelots swap sides.
+ */
+export const LOYALTY_DECK = ['stay', 'stay', 'stay', 'stay', 'stay', 'switch', 'switch'];
+export const LOYALTY_FROM_QUEST = 2; // 0-based: the 3rd quest
+
+export const isLancelot = (role) => role === 'goodLancelot' || role === 'evilLancelot';
 
 export const DEFAULT_OPTIONS = Object.freeze({
   roles: ['merlin', 'assassin', 'percival', 'morgana'],

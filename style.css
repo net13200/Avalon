@@ -431,3 +431,11 @@ strong.evil { color: var(--evil); }
 .sizes { border-collapse: collapse; width: 100%; font-size: 0.9rem; text-align: center; }
 .sizes th, .sizes td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .sizes thead th { color: var(--muted); font-weight: 600; }
+
+/* ---------- Lancelot ---------- */
+
+.announce.switch { background: #4a3a12; color: #ffe7a8; }
+.announce.stay { background: var(--bg2); color: var(--muted); font-weight: 600; }
+.loyalty-note { color: var(--muted); }
+.loyalty-note.switch { color: var(--gold); }
+.role-card .swapped { background: rgba(0, 0, 0, 0.25); border-radius: 10px; padding: 8px; }

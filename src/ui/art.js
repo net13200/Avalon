@@ -61,6 +61,16 @@ const SHAPES = {
     <g fill="currentColor"><circle cx="27.5" cy="32" r="2"/><circle cx="36.5" cy="32" r="2"/></g>`,
 };
 
+// A jousting lance with a pennant, for both Lancelots.
+SHAPES.goodLancelot = `
+    <path d="M59 5 L28 46 L18 36 Z"/>
+    <path d="M46 16 L62 13 L56 20 L63 26 L42 22 Z"/>
+    <circle cx="22" cy="42" r="9.5"/>
+    <circle cx="22" cy="42" r="4" fill="${DETAIL}"/>
+    <path d="M15 49 L6 58" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+    <path d="M15 49 L8 56" stroke="${DETAIL}" stroke-width="3" stroke-linecap="round"/>`;
+SHAPES.evilLancelot = SHAPES.goodLancelot;
+
 /** Inline SVG emblem for a role; `size` in px. Decorative, so hidden from screen readers. */
 export function emblem(role, size = 64, className = '') {
   return `<svg class="emblem ${className}" viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true" fill="currentColor">${SHAPES[role] ?? ''}</svg>`;

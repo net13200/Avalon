@@ -62,6 +62,12 @@ const SOUNDS = {
     [N.C4, N.Ab3, N.F3].forEach((f, i) => note(f, i * 0.16, 0.5, { type: 'sawtooth', volume: 0.06 }));
     note(N.F3 / 2, 0.32, 0.9, { type: 'sine', volume: 0.2 });
   },
+  // The Lancelots swap sides: a shimmering, wavering tone.
+  switch: () => {
+    note(N.E4, 0, 1.0, { type: 'sine', volume: 0.15, slideTo: N.Ab3 });
+    note(N.A4, 0.05, 1.0, { type: 'triangle', volume: 0.1, slideTo: N.Eb4 });
+    note(N.E5, 0.3, 0.6, { type: 'sine', volume: 0.06 });
+  },
   win: () => [N.C5, N.E5, N.G5, N.C6, N.G5, N.C6].forEach((f, i) => note(f, i * 0.13, i === 5 ? 1.2 : 0.3, { volume: 0.16 })),
   lose: () => [N.G4, N.Eb4, N.C4, N.C3].forEach((f, i) => note(f, i * 0.25, i === 3 ? 1.2 : 0.4, { type: 'sine', volume: 0.22 })),
 };

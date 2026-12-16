@@ -38,7 +38,7 @@ function startSignalServer() {
 const NAMES = ['Ann', 'Ben', 'Cleo', 'Dan', 'Eve', 'Finn', 'Gil', 'Hana', 'Ido', 'Jo'];
 const randomRoom = () => Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random() * 24)]).join('');
 
-async function playGame(browser, base, n, { lady, shots, netParams, reload, label }) {
+async function playGame(browser, base, n, { lady, lancelot, shots, netParams, reload, label }) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   // Fonts come from Google; block them so tests don't need the network.
   await context.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.abort());
@@ -60,6 +60,7 @@ async function playGame(browser, base, n, { lady, shots, netParams, reload, labe
   // Lobby: everyone listed and connected.
   await host.waitForFunction((k) => document.querySelectorAll('.players li:not(.offline)').length === k, n, { timeout: 30000 });
   if (lady) await host.click('[data-act=lady]');
+  if (lancelot) await host.click('[data-act=character][data-id=lancelot]');
   await host.waitForSelector('[data-act=start]:not([disabled])');
   await shot(host, 'lobby');
   await host.click('[data-act=sheet][data-id=rules]');
@@ -298,11 +299,11 @@ async function strangerCannotJoin(browser, base, netParams) {
         netParams = { signal: `127.0.0.1:${signal.address().port}` };
       }
       const games = net === 'peer'
-        ? [[5, false, true], [7, true, false]]
-        : [[5, false, false], [7, true, false], [10, true, false]];
-      for (const [n, lady, reload] of games) {
-        const r = await playGame(browser, base, n, { lady, shots, netParams, reload, label: net });
-        console.log(`ok ${net}: ${n} players${lady ? ' + Lady' : ''}: ${r.winner}; phases: ${r.phases.join(', ')}`);
+        ? [[5, false, true], [7, true, false, true]]
+        : [[5, false, false], [7, true, false], [10, true, false, true]];
+      for (const [n, lady, reload, lancelot] of games) {
+        const r = await playGame(browser, base, n, { lady, lancelot, shots, netParams, reload, label: net });
+        console.log(`ok ${net}: ${n} players${lady ? ' + Lady' : ''}${lancelot ? ' + Lancelot' : ''}: ${r.winner}; phases: ${r.phases.join(', ')}`);
       }
       await strangerCannotJoin(browser, base, netParams);
       console.log(`ok ${net}: a stranger opening the join link mid-game is turned away`);

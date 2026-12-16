@@ -4,7 +4,7 @@
 import {
   MIN_PLAYERS, MAX_PLAYERS, QUESTS_TO_WIN, MAX_REJECTIONS,
   GOOD, EVIL, EVIL_COUNT, QUEST_SIZES, ROLES, SPECIAL_ROLES, DEFAULT_OPTIONS,
-  LADY_AFTER_QUESTS, sideOf, goodCount, failsRequired,
+  LADY_AFTER_QUESTS, LOYALTY_DECK, LOYALTY_FROM_QUEST, sideOf, isLancelot, goodCount, failsRequired,
 } from './rules.js';
 
 export const PHASES = Object.freeze({
@@ -76,6 +76,9 @@ export function validateSetup(playerCount, options = {}) {
   }
   if (has('percival') && !has('merlin')) fail('percival-needs-merlin', 'Percival needs Merlin in the game.');
   if (has('morgana') && !has('percival')) fail('morgana-needs-percival', 'Morgana needs Percival in the game.');
+  if (has('goodLancelot') !== has('evilLancelot')) {
+    fail('lancelots-together', 'Good and evil Lancelot must be used together.');
+  }
 
   const evilSpecials = roles.filter((r) => sideOf(r) === EVIL).length;
   const goodSpecials = roles.filter((r) => sideOf(r) === GOOD).length;
@@ -129,10 +132,22 @@ export function createGame(players, options = {}, rng = cryptoRandom) {
     lady: opts.ladyOfTheLake
       ? { holder: ids[(leader - 1 + n) % n], pastHolders: [], findings: [] }
       : null,
+    // Lancelot's loyalty deck; only the revealed cards are ever shown to players.
+    lancelot: opts.roles.includes('goodLancelot')
+      ? { deck: shuffle(LOYALTY_DECK, rng), revealed: [], switched: false }
+      : null,
     assassinTarget: null,
     winner: null,
     winReason: null,
   };
+}
+
+/** A player's side right now: the Lancelots swap whenever a "switch" card is revealed. */
+export function currentSide(state, playerId) {
+  const role = state.roles[playerId];
+  const side = sideOf(role);
+  if (!state.lancelot?.switched || !isLancelot(role)) return side;
+  return side === GOOD ? EVIL : GOOD;
 }
 
 // ---- helpers over state ----
@@ -178,6 +193,11 @@ function startNextRound(s) {
   s.quest += 1;
   s.leader = nextLeader(s);
   s.phase = PHASES.TEAM_BUILD;
+  if (s.lancelot && s.quest >= LOYALTY_FROM_QUEST && s.lancelot.deck.length) {
+    const card = s.lancelot.deck.shift();
+    s.lancelot.revealed.push({ quest: s.quest, card });
+    if (card === 'switch') s.lancelot.switched = !s.lancelot.switched;
+  }
   return s;
 }
 
@@ -236,7 +256,7 @@ function playQuestCard(s, { playerId, success }) {
   if (!s.team.includes(playerId)) fail('not-on-team', 'Only team members play quest cards.');
   if (playerId in s.questCards) fail('already-played', 'You already played a quest card.');
   if (typeof success !== 'boolean') fail('bad-card', 'A quest card is success or fail.');
-  if (!success && sideOf(s.roles[playerId]) === GOOD) {
+  if (!success && currentSide(s, playerId) === GOOD) {
     fail('good-must-succeed', 'Loyal servants of Arthur must play Success.');
   }
   s.questCards[playerId] = success;
@@ -276,7 +296,7 @@ function ladyExamine(s, { playerId, targetId }) {
     quest: s.quest,
     holder: playerId,
     target: targetId,
-    side: sideOf(s.roles[targetId]),
+    side: currentSide(s, targetId),
   });
   s.lady.pastHolders.push(playerId);
   s.lady.holder = targetId;

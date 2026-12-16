@@ -49,7 +49,7 @@ npm run serve          # http://localhost:8000
 
 ### How a game plays
 
-- **Lobby:** the host orders the seats to match where people sit. The leader passes in seat order. The host also picks the characters: Merlin & Assassin and Percival & Morgana are on by default, and Mordred, Oberon and Lady of the Lake are optional.
+- **Lobby:** the host orders the seats to match where people sit. The leader passes in seat order. The host also picks the characters: Merlin & Assassin and Percival & Morgana are on by default, and Mordred, Oberon, Lancelot and Lady of the Lake are optional.
 - **Your role:** hold the button at the bottom of the screen to see your role and what you know. It hides as soon as you let go. The button pulses until you've looked once.
 - **Team building:** the leader taps players to build the team, then proposes it.
 - **Voting:** everyone votes on their own phone. The votes are revealed together under "Last vote".
@@ -120,7 +120,9 @@ Every action also carries `playerId`.
 - Quest team sizes follow the rulebook table. With 7 or more players, the 4th quest needs 2 Fail cards to fail.
 - Ties reject a team. Five rejections in a row means evil wins.
 - Quest results keep only the number of Fail cards, never who played them.
-- Characters are Merlin with the Assassin (must be used together), Percival, Morgana (requires Percival), Mordred and Oberon. The night phase is modelled exactly: Merlin doesn't see Mordred, evil players don't see Oberon, Oberon sees no one, and Percival sees Merlin and Morgana without knowing which is which.
+- Characters are Merlin with the Assassin (must be used together), Percival, Morgana (requires Percival), Mordred, Oberon, and good and evil Lancelot (must be used together). The night phase is modelled exactly: Merlin doesn't see Mordred, evil players don't see Oberon, Oberon sees no one, and Percival sees Merlin and Morgana without knowing which is which.
+- Evil Lancelot is hidden from Merlin and from the other evil players, and sees no one. Good Lancelot has no special knowledge.
+- Lancelot's loyalty deck has 5 "no change" and 2 "switch" cards. At the start of quests 3, 4 and 5, one card is revealed to everyone; on a switch, the Lancelots swap sides. A Lancelot's current side decides whether he may play Fail, what the Lady of the Lake sees, and which side he wins with. The rest of the deck stays on the host.
 - Lady of the Lake: the token starts with the player to the right of the first leader and is used after quests 2, 3 and 4. A player can't examine themselves or a past holder. Only the holder learns the result.
 
 ## Tests

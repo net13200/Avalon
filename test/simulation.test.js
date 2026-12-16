@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  createGame, reduce, viewFor, awaiting, teamSize, ladyTargets, sideOf, shuffle,
+  createGame, reduce, viewFor, awaiting, teamSize, ladyTargets, sideOf, shuffle, currentSide,
   ACTIONS, PHASES, MAX_REJECTIONS,
 } from '../src/index.js';
 import { makePlayers, seeded } from './helpers.js';
@@ -13,6 +13,8 @@ const ROLE_SETS = [
   ['merlin', 'assassin', 'percival', 'morgana'],
   ['merlin', 'assassin', 'percival', 'morgana', 'mordred'],
   ['merlin', 'assassin', 'percival', 'morgana', 'mordred', 'oberon'],
+  ['merlin', 'assassin', 'goodLancelot', 'evilLancelot'],
+  ['merlin', 'assassin', 'percival', 'morgana', 'goodLancelot', 'evilLancelot'],
 ];
 
 function randomAction(state, rng) {
@@ -27,7 +29,7 @@ function randomAction(state, rng) {
       return {
         type: ACTIONS.PLAY_QUEST_CARD,
         playerId: actor,
-        success: sideOf(state.roles[actor]) === 'good' || rng() < 0.5,
+        success: currentSide(state, actor) === 'good' || rng() < 0.5,
       };
     case PHASES.LADY: {
       const t = ladyTargets(state);

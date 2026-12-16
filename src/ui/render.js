@@ -247,6 +247,14 @@ function phaseCard(app) {
       ${justDone.success ? 'succeeded' : 'failed'}: ${plural(justDone.fails, 'Fail card')}.</p>`;
   }
 
+  // Announce this quest's loyalty card while its team is being chosen.
+  const loyalty = view.lancelot?.revealed.at(-1);
+  if (loyalty && loyalty.quest === view.quest && view.phase === 'TEAM_BUILD') {
+    body += loyalty.card === 'switch'
+      ? `<p class="announce switch ${app.fresh?.loyalty === loyalty.quest ? 'fresh' : ''}">Loyalty card: <strong>Switch!</strong> The Lancelots have swapped sides.</p>`
+      : `<p class="announce stay ${app.fresh?.loyalty === loyalty.quest ? 'fresh' : ''}">Loyalty card: no change. The Lancelots keep their sides.</p>`;
+  }
+
   switch (view.phase) {
     case 'TEAM_BUILD':
       if (view.leader === pid) {
@@ -343,7 +351,9 @@ function playerList(app) {
     const chips = [];
     if (over) {
       const role = view.roles[p.id];
-      chips.push(`<span class="chip role ${ROLES[role].side}">${emblem(role, 14)}${ROLES[role].name}</span>`);
+      const side = view.sides?.[p.id] ?? ROLES[role].side;
+      const swapped = side !== ROLES[role].side ? `, now ${side}` : '';
+      chips.push(`<span class="chip role ${side}">${emblem(role, 14)}${ROLES[role].name}${swapped}</span>`);
     } else {
       if (p.id === view.leader) chips.push('<span class="chip leader">leader</span>');
       if (view.team.includes(p.id)) chips.push('<span class="chip team">team</span>');
@@ -403,14 +413,19 @@ function roleOverlay(app) {
   let knows = '';
   if (me.role === 'merlin') {
     knows = `<p>Evil: ${nameList(view, me.knows.map((k) => k.id)) || 'no one'}</p>
-      ${roles.includes('mordred') ? '<p class="muted small">Mordred is evil but hidden from you.</p>' : ''}`;
+      ${roles.includes('mordred') ? '<p class="muted small">Mordred is evil but hidden from you.</p>' : ''}
+      ${roles.includes('evilLancelot') ? '<p class="muted small">Evil Lancelot is hidden from you.</p>' : ''}`;
   } else if (me.role === 'percival') {
     knows = me.knows.length > 1
       ? `<p>Merlin and Morgana: ${nameList(view, me.knows.map((k) => k.id))}. You don't know which is which.</p>`
       : `<p>Merlin: ${nameList(view, me.knows.map((k) => k.id))}</p>`;
-  } else if (me.side === 'evil' && me.role !== 'oberon') {
+  } else if (me.startSide === 'evil' && !['oberon', 'evilLancelot'].includes(me.role)) {
     knows = `<p>Your evil allies: ${nameList(view, me.knows.map((k) => k.id)) || 'none'}</p>
-      ${roles.includes('oberon') ? '<p class="muted small">Oberon is also evil, but you do not know who.</p>' : ''}`;
+      ${roles.includes('oberon') ? '<p class="muted small">Oberon is also evil, but you do not know who.</p>' : ''}
+      ${roles.includes('evilLancelot') ? '<p class="muted small">Evil Lancelot is also evil, but you do not know who.</p>' : ''}`;
+  }
+  if (me.side !== me.startSide) {
+    knows += `<p class="swapped">A loyalty card switched the Lancelots: <strong>you now play for ${me.side}</strong>.</p>`;
   }
   const lady = me.ladyFindings.map((f) =>
     `<p>Lady of the Lake: <strong>${esc(name(f.target))}</strong> is <strong class="${f.side}">${f.side}</strong>.</p>`).join('');
@@ -495,6 +510,7 @@ function historySheet(app) {
     quests.push(`
       <section class="quest-log">
         <h3>Quest ${q + 1} <span class="muted small">team of ${view.questSizes[q]}${view.failsRequired[q] > 1 ? ', 2 fails needed' : ''}</span> ${status}</h3>
+        ${loyaltyNote(view, q)}
         ${items ? `<ol class="proposals">${items}</ol>` : '<p class="muted small">No team proposed yet.</p>'}
         ${lady}
       </section>`);
@@ -527,8 +543,11 @@ function rulesSheet(app) {
       ${role('morgana', 'appears to Percival as a possible Merlin.')}
       ${role('mordred', 'is hidden from Merlin.')}
       ${role('oberon', 'is evil but unknown to the other evil players, and doesn\'t know them.')}
-      ${role('minion', 'knows the other evil players (except Oberon).')}
+      ${role('minion', 'knows the other evil players (except Oberon and evil Lancelot).')}
+      ${role('goodLancelot', 'one of two Lancelots, a good one and an evil one, who may swap sides during the game.')}
+      ${role('evilLancelot', 'is hidden from Merlin and from the other evil players, and doesn\'t know them.')}
     </ul>
+    <p><strong>Lancelot</strong> (optional): a loyalty deck of 5 "no change" and 2 "switch" cards is shuffled. At the start of quests 3, 4 and 5, one card is revealed to everyone. On a switch, the two Lancelots swap sides, and each plays and wins for the side he is on.</p>
     <p><strong>Lady of the Lake</strong> (optional): after quests 2, 3 and 4 its holder secretly learns one player's loyalty, then passes the Lady to them. Past holders can't be examined.</p>
     <h3>Team sizes</h3>
     <div class="table-wrap">
@@ -538,4 +557,10 @@ function rulesSheet(app) {
       </table>
     </div>
     <p class="muted small">* needs two Fail cards to fail.</p>`;
+}
+
+function loyaltyNote(view, q) {
+  const card = view.lancelot?.revealed.find((r) => r.quest === q);
+  if (!card) return '';
+  return `<p class="small loyalty-note ${card.card}">Loyalty card: ${card.card === 'switch' ? '<strong>switch</strong>, the Lancelots swapped sides' : 'no change'}.</p>`;
 }

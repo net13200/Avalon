@@ -15,7 +15,7 @@ import { DEFAULT_OPTIONS, MAX_PLAYERS, MIN_PLAYERS } from './rules.js';
  * Bumped whenever messages change incompatibly. Phones can run different cached
  * versions of the app after an update, so a mismatch asks the player to reload.
  */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2;
 
 /** Messages a client sends to the host. */
 export const C2H = Object.freeze({

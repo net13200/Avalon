@@ -1,7 +1,7 @@
 // What one player is allowed to see. The host sends each device only viewFor(state, itsPlayerId).
 
 import { EVIL, GOOD, ROLES, QUEST_SIZES, sideOf, failsRequired } from './rules.js';
-import { PHASES, awaiting, leaderId, ladyTargets, playerIds } from './game.js';
+import { PHASES, awaiting, leaderId, ladyTargets, playerIds, currentSide } from './game.js';
 
 /**
  * Who a role sees during the night phase, as [{ id, as }], where `as` is
@@ -13,8 +13,9 @@ export function nightKnowledge(state, playerId) {
   const roleOf = (id) => state.roles[id];
 
   if (role === 'merlin') {
+    // Mordred and evil Lancelot are hidden from Merlin.
     return others
-      .filter((id) => sideOf(roleOf(id)) === EVIL && roleOf(id) !== 'mordred')
+      .filter((id) => sideOf(roleOf(id)) === EVIL && !['mordred', 'evilLancelot'].includes(roleOf(id)))
       .map((id) => ({ id, as: 'evil' }));
   }
   if (role === 'percival') {
@@ -22,9 +23,11 @@ export function nightKnowledge(state, playerId) {
     const as = seen.length > 1 ? 'merlin-or-morgana' : 'merlin';
     return seen.map((id) => ({ id, as }));
   }
-  if (sideOf(role) === EVIL && role !== 'oberon') {
+  // Oberon and evil Lancelot neither see the other evil players nor are seen by them.
+  const loner = (r) => r === 'oberon' || r === 'evilLancelot';
+  if (sideOf(role) === EVIL && !loner(role)) {
     return others
-      .filter((id) => sideOf(roleOf(id)) === EVIL && roleOf(id) !== 'oberon')
+      .filter((id) => sideOf(roleOf(id)) === EVIL && !loner(roleOf(id)))
       .map((id) => ({ id, as: 'evil' }));
   }
   return [];
@@ -60,6 +63,8 @@ export function viewFor(state, playerId) {
       // Everyone knows who examined whom; only the holder learned the answer.
       examinations: state.lady.findings.map(({ quest, holder, target }) => ({ quest, holder, target })),
     },
+    // Revealed loyalty cards are public; the rest of the deck is not.
+    lancelot: state.lancelot && { revealed: state.lancelot.revealed, switched: state.lancelot.switched },
     winner: state.winner,
     winReason: state.winReason,
     assassinTarget: state.assassinTarget,
@@ -68,18 +73,20 @@ export function viewFor(state, playerId) {
       id: playerId,
       role,
       roleName: ROLES[role].name,
-      side: sideOf(role),
+      side: currentSide(state, playerId),
+      startSide: sideOf(role),
       knows: nightKnowledge(state, playerId),
       myVote: state.votes[playerId] ?? null,
       myQuestCard: state.questCards[playerId] ?? null,
-      canFail: sideOf(role) === EVIL,
+      canFail: currentSide(state, playerId) === EVIL,
       ladyFindings: state.lady
         ? state.lady.findings.filter((f) => f.holder === playerId)
           .map(({ quest, target, side }) => ({ quest, target, side }))
         : [],
     },
-    // Roles are revealed to everyone when the game ends.
+    // Roles, and the side each player finished on, are revealed when the game ends.
     roles: over ? state.roles : null,
+    sides: over ? Object.fromEntries(playerIds(state).map((id) => [id, currentSide(state, id)])) : null,
   };
   return view;
 }

@@ -64,3 +64,19 @@ test('the Assassin\'s turn makes no sound', () => {
   assert.equal(after.phase, 'ASSASSINATION');
   assert.deepEqual(names(changes(viewFor(before, 'p3'), viewFor(after, 'p3'), 'p3')), ['success']);
 });
+
+test('a revealed switch card plays a sound and is marked fresh; "no change" is quiet', () => {
+  const roles = ['merlin', 'goodLancelot', 'servant', 'servant', 'assassin', 'evilLancelot', 'minion'];
+  const opts = { roles: ['merlin', 'assassin', 'goodLancelot', 'evilLancelot'] };
+  const run = (st, team) => quest(voteAll(propose(st, team), true));
+  for (const [card, sound] of [['switch', ['success', 'switch']], ['stay', ['success']]]) {
+    let s = rigged(roles, opts);
+    s.lancelot.deck = [card, 'stay', 'stay'];
+    s = run(s, ['p0', 'p2']);
+    const before = voteAll(propose(s, ['p0', 'p2', 'p3']), true);
+    const after = quest(before);
+    const c = changes(viewFor(before, 'p6'), viewFor(after, 'p6'), 'p6');
+    assert.deepEqual(names(c), sound, card);
+    assert.equal(c.fresh.loyalty, 2);
+  }
+});

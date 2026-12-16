@@ -27,6 +27,11 @@ export function changes(before, after, pid) {
       fresh.quest = after.questResults.length - 1;
       add(after.questResults.at(-1).success ? 'success' : 'fail', 1);
     }
+    const loyalty = after.lancelot?.revealed ?? [];
+    if (loyalty.length > (before.lancelot?.revealed.length ?? 0)) {
+      fresh.loyalty = loyalty.at(-1).quest;
+      if (loyalty.at(-1).card === 'switch') add('switch', 1.2);
+    }
     if (after.phase === 'GAME_OVER' && before.phase !== 'GAME_OVER') {
       add(after.winner === after.me.side ? 'win' : 'lose');
       return { sounds, fresh };
